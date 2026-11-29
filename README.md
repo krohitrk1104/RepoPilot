@@ -1,0 +1,2 @@
+<h1>RepoPilot: </h1> <p>This is Ai Powered github repository and workflow automation and management.</p>
+<pre>In this project we will Build a UI for intract with Ai in NL (Natural Language) and response from github will be visible on the interface and also in Natural Language.</pre>
