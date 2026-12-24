@@ -17,6 +17,32 @@ Keep that terminal open. Press **Ctrl+C** to stop the server. With FastAPI runni
 | --- | --- |
 | `fastapi` | Defines the API routes, bearer-token dependency, and OpenAPI docs. |
 | `uvicorn` | Runs the FastAPI application as an HTTP server. |
+| `sqlite3` (Python standard library) | Stores users and hashed session tokens locally. |
+
+## Sign up and log in
+
+The API creates `users` and `sessions` tables in `server/.data/repopilot.sqlite3` at startup. Passwords are stored as salted PBKDF2-SHA256 hashes; the API never returns the password hash. Usernames and email addresses are unique without regard to letter case.
+
+Create an account with `POST /api/v1/auth/signup`:
+
+```json
+{
+  "username": "rohan_k",
+  "email": "rohan@example.com",
+  "password": "choose-a-password"
+}
+```
+
+Log in with `POST /api/v1/auth/login`. The `identifier` can be the username or email:
+
+```json
+{
+  "identifier": "rohan@example.com",
+  "password": "choose-a-password"
+}
+```
+
+Both endpoints return `access_token`, `token_type`, and public user details. Signup returns HTTP 201, duplicate username/email returns 409, and invalid login returns 401. Send the token on protected API requests as `Authorization: Bearer <access_token>`. Tokens expire after eight hours and can be revoked with `DELETE /api/v1/session`.
 
 SQLite, virtual environments, and token generation use Python's standard library.
 

@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from urllib.parse import unquote, urlsplit
 
-from services import check_db, find_session, init_db, repositories, repository_details, revoke
+from services import authenticate_user, check_db, create_session, create_user, find_session, init_db, public_user, repositories, repository_details, revoke
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -14,6 +14,8 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(data).encode() if data is not None else b""
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
         if body:
             self.send_header("Content-Type", "application/json")
         origin = self.headers.get("Origin")
@@ -27,10 +29,57 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def do_OPTIONS(self):
-        self.reply(204, headers=(
-            ("Access-Control-Allow-Methods", "GET, DELETE"),
-            ("Access-Control-Allow-Headers", "Authorization"),
-        ))
+        self.reply(204)
+
+    def read_json(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length < 1 or length > 16_384:
+                return None
+            value = json.loads(self.rfile.read(length))
+            return value if isinstance(value, dict) else None
+        except (ValueError, json.JSONDecodeError):
+            return None
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        payload = self.read_json()
+        if payload is None:
+            return self.reply(400, {"detail": "Request body must be a JSON object under 16 KB"})
+
+        if path == "/api/v1/auth/signup":
+            username = payload.get("username", "")
+            email = payload.get("email", "")
+            password = payload.get("password", "")
+            if (not isinstance(username, str) or not 3 <= len(username.strip()) <= 40
+                    or any(not (char.isalnum() or char in "_.-") for char in username)):
+                return self.reply(422, {"detail": "Username must be 3–40 letters, numbers, dots, underscores, or hyphens"})
+            if (not isinstance(email, str) or len(email.strip()) > 254 or "@" not in email
+                    or "." not in email.rsplit("@", 1)[-1]):
+                return self.reply(422, {"detail": "Enter a valid email address"})
+            if not isinstance(password, str) or not 8 <= len(password) <= 128:
+                return self.reply(422, {"detail": "Password must contain 8–128 characters"})
+            username = username.strip()
+            email = email.strip().lower()
+            if not create_user(username, email, password):
+                return self.reply(409, {"detail": "Username or email is already registered"})
+            return self.reply(201, {
+                "access_token": create_session(username), "token_type": "bearer", "user": public_user(username)
+            })
+
+        if path == "/api/v1/auth/login":
+            identifier = payload.get("identifier", "")
+            password = payload.get("password", "")
+            if not isinstance(identifier, str) or not identifier.strip() or not isinstance(password, str):
+                return self.reply(422, {"detail": "Identifier and password are required"})
+            user = authenticate_user(identifier, password)
+            if user is None:
+                return self.reply(401, {"detail": "Invalid username/email or password"})
+            return self.reply(200, {
+                "access_token": create_session(user["username"]), "token_type": "bearer", "user": user
+            })
+
+        return self.reply(404, {"detail": "Not Found"})
 
     def dispatch(self):
         path = unquote(urlsplit(self.path).path)
